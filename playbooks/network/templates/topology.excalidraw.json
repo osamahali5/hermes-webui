@@ -1,0 +1,13 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "playbook-network",
+  "elements": [
+    {"type": "rectangle", "id": "internet", "x": 40, "y": 40, "width": 160, "height": 60, "strokeColor": "#94a3b8", "backgroundColor": "#f1f5f9", "text": "Internet"},
+    {"type": "rectangle", "id": "edge", "x": 260, "y": 40, "width": 160, "height": 60, "strokeColor": "#4f46e5", "backgroundColor": "#e0e7ff", "text": "Edge / LB (public)"},
+    {"type": "rectangle", "id": "app", "x": 260, "y": 160, "width": 160, "height": 60, "strokeColor": "#0ea5e9", "backgroundColor": "#e0f2fe", "text": "App tier (private)"},
+    {"type": "rectangle", "id": "data", "x": 260, "y": 280, "width": 160, "height": 60, "strokeColor": "#16a34a", "backgroundColor": "#dcfce7", "text": "Data tier"},
+    {"type": "rectangle", "id": "mgmt", "x": 480, "y": 280, "width": 160, "height": 60, "strokeColor": "#f59e0b", "backgroundColor": "#fef3c7", "text": "Management"}
+  ],
+  "appState": {"gridSize": null, "viewBackgroundColor": "#ffffff"}
+}
