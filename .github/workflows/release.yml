@@ -10,9 +10,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version tag to build and push (e.g. v0.52.767)"
+        description: "Version tag to build and push (e.g. v0.52.768) — must exist as a tag"
         required: true
-        default: "v0.52.767"
+        default: "v0.52.768"
 
 jobs:
   release:
