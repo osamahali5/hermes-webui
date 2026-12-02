@@ -7940,3 +7940,65 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
 /* Settings field highlight (mirrors msg-question-highlight / _highlightQuestionRow pattern) */
 .settings-field-highlight { animation: settings-field-pulse 1.6s ease-out; }
 @keyframes settings-field-pulse { 0% { box-shadow: 0 0 0 0 var(--focus-ring); } 35% { box-shadow: 0 0 0 4px var(--focus-ring); } 100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); } }
+
+/* ══ Projects + Playbooks panels ══════════════════════════════════════════ */
+.pp-empty { padding: 14px 12px; color: var(--muted); font-size: 13px; }
+.pp-card { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; margin: 8px 12px; cursor: pointer; background: var(--surface, var(--bg)); transition: border-color .15s, background .15s; }
+.pp-card:hover { border-color: var(--accent); background: var(--accent-bg); }
+.pp-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+.pp-card-body { flex: 1; min-width: 0; }
+.pp-card-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-card-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-chip { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: var(--accent-bg-strong, var(--accent-bg)); color: var(--accent-text, var(--accent)); margin-left: 4px; }
+
+.projects-search, .playbooks-search { margin: 8px 12px; }
+.projects-list, .playbooks-grid { flex: 1; overflow-y: auto; }
+.playbooks-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; padding: 4px 12px 16px; }
+.pb-card { border: 1px solid var(--border); border-radius: 12px; padding: 14px; cursor: pointer; background: var(--surface, var(--bg)); transition: border-color .15s, transform .1s; }
+.pb-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.pb-card-title { font-weight: 600; font-size: 15px; margin-bottom: 6px; }
+.pb-card-desc { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-bottom: 10px; }
+.pb-card-meta { font-size: 11px; }
+
+.project-detail, .playbook-detail { flex: 1; overflow-y: auto; padding: 4px 16px 24px; }
+.pd-head { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--border); margin-bottom: 14px; }
+.pd-title { font-size: 17px; font-weight: 700; margin: 0; flex: 1; }
+.pd-progress { font-size: 12px; color: var(--muted); }
+.pp-back { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 8px; width: 30px; height: 30px; cursor: pointer; font-size: 16px; }
+.pp-back:hover { border-color: var(--accent); }
+.pd-section { margin-bottom: 22px; }
+.pd-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.pd-section-head h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0; }
+.pd-add { font-size: 12px; padding: 4px 10px; }
+.pd-milestones { list-style: none; margin: 0; padding: 0; }
+.pd-ms { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; font-size: 13.5px; }
+.pd-ms.closed .pd-ms-title { text-decoration: line-through; color: var(--muted); }
+.pd-ms-title { flex: 1; }
+.pd-ms-due { font-size: 11.5px; color: var(--muted); }
+.pd-ms-count { font-size: 11.5px; color: var(--muted); }
+.pd-ms-del, .pd-issue-del { border: none; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
+.pd-ms-del:hover, .pd-issue-del:hover { color: #e05; }
+
+.pd-board { display: flex; flex-direction: column; gap: 12px; }
+.pd-col { background: var(--sidebar, var(--bg)); border: 1px solid var(--border); border-radius: 10px; padding: 8px; min-height: 44px; }
+.pd-col-head { font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 8px; display: flex; justify-content: space-between; }
+.pd-issue { background: var(--surface, var(--bg)); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; cursor: grab; }
+.pd-issue:last-child { margin-bottom: 0; }
+.pd-issue:active { cursor: grabbing; }
+.pd-issue-title { font-size: 13px; margin-bottom: 6px; word-break: break-word; }
+.pd-issue-meta { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.pd-prio { font-size: 10.5px; padding: 1px 6px; border-radius: 4px; font-weight: 600; text-transform: uppercase; }
+.pd-prio-high { background: rgba(255,140,0,.15); color: #e07b00; }
+.pd-prio-urgent { background: rgba(224,0,85,.15); color: #e0055a; }
+.pd-prio-low { background: rgba(120,120,120,.15); color: var(--muted); }
+.pd-issue-actions { text-align: right; margin-top: 4px; }
+
+.pb-body { line-height: 1.65; font-size: 14px; max-width: 760px; }
+.pb-body h1 { font-size: 22px; }
+.pb-body h2 { font-size: 17px; margin-top: 22px; }
+.pb-body code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+.pb-body pre { background: var(--code-bg); padding: 12px; border-radius: 8px; overflow-x: auto; }
+
+@media (max-width: 720px) {
+  .playbooks-grid { grid-template-columns: 1fr; }
+}

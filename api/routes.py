@@ -623,6 +623,27 @@ from api.models import repair_session_share_field_order as _repair_session_share
 _CLEAR_CACHED_SESSION_LOCK_TIMEOUT = 5.0
 
 
+def _project_owned_by_active_profile(project_id) -> bool:
+    """True iff ``project_id`` names a catalog project owned by the active profile.
+
+    Shared ownership gate for the milestone/issue routes: they must not let a
+    caller mutate delivery rows for a project they cannot see. Mirrors the
+    per-profile scoping in the ``/api/projects`` list route and the
+    ``_profiles_match`` check the catalog mutation routes already apply (#1614).
+    """
+    if not isinstance(project_id, str) or not project_id:
+        return False
+    try:
+        active_profile = get_active_profile_name()
+    except Exception:
+        active_profile = "default"
+    for proj in load_projects(_migrate=False):
+        if proj.get("project_id") == project_id:
+            return _profiles_match(proj.get("profile"), active_profile)
+    return False
+
+
+
 def _clear_cached_sessions_for_project(project_id, lock_timeout=None, cleared_ids=None) -> int:
     """Drop ``project_id`` from every cached session that still carries it.
 
@@ -19165,6 +19186,46 @@ def handle_get(handler, parsed) -> bool:
             "other_profile_count": other_profile_count,
         })
 
+    if parsed.path == "/api/projects/board":
+        # Full delivery view for one project: milestones, issues and rollup
+        # counts. Read-only. Ownership is enforced the same way the list route
+        # scopes by profile — a project owned by another profile 404s.
+        qs = parse_qs(parsed.query)
+        project_id = (qs.get("project_id", [""])[0] or "").strip()
+        if not project_id:
+            return bad(handler, "project_id required")
+        if not _project_owned_by_active_profile(project_id):
+            return bad(handler, "Project not found", 404)
+        from api.projects import list_milestones, list_issues, project_summary
+
+        try:
+            milestones = list_milestones(project_id)
+            issues = list_issues(project_id)
+            summary = project_summary(project_id)
+        except ValueError as e:
+            return bad(handler, str(e))
+        return j(handler, {
+            "project_id": project_id,
+            "milestones": milestones,
+            "issues": issues,
+            "summary": summary,
+        })
+
+    if parsed.path == "/api/playbooks":
+        from api.playbooks import list_playbooks
+
+        return j(handler, {"playbooks": list_playbooks()})
+
+    if parsed.path.startswith("/api/playbooks/"):
+        # /api/playbooks/<slug>
+        from api.playbooks import read_playbook
+
+        slug = parsed.path[len("/api/playbooks/"):].strip("/")
+        playbook = read_playbook(slug)
+        if playbook is None:
+            return bad(handler, "Playbook not found", 404)
+        return j(handler, {"playbook": playbook})
+
     if parsed.path == "/api/prompts":
         return j(handler, {"prompts": _load_saved_prompts()})
 
@@ -23475,6 +23536,212 @@ def handle_post(handler, parsed) -> bool:
         )
         return j(handler, {"ok": True, "session": s.compact()})
 
+    # ── Playbook instantiate (POST) ──
+    # Scaffolds a playbook's templates into a NEW workspace and (by default)
+    # mints a catalog project pre-linked to the playbook. Decision #3: launch
+    # always targets a fresh workspace, never clobbering the current one.
+    if parsed.path == "/api/playbooks/instantiate":
+        try:
+            require(body, "slug")
+        except ValueError as e:
+            return bad(handler, str(e))
+        from api.playbooks import instantiate_playbook, is_safe_slug, read_playbook
+
+        slug = str(body["slug"]).strip()
+        if not is_safe_slug(slug):
+            return bad(handler, "invalid playbook slug")
+        playbook = read_playbook(slug)
+        if playbook is None:
+            return bad(handler, "Playbook not found", 404)
+
+        # Resolve the target workspace. Explicit path wins; otherwise a fresh
+        # dir under the default workspace named after the playbook + timestamp.
+        import time as _time
+
+        raw_target = str(body.get("workspace") or "").strip()
+        if raw_target:
+            target_dir = raw_target
+        else:
+            base = os.path.expanduser(str(body.get("base") or DEFAULT_WORKSPACE))
+            stamp = _time.strftime("%Y%m%d-%H%M%S")
+            target_dir = os.path.join(base, f"{slug}-{stamp}")
+
+        try:
+            result = instantiate_playbook(
+                slug, target_dir, overwrite=bool(body.get("overwrite"))
+            )
+        except ValueError as e:
+            return bad(handler, str(e))
+
+        # Mint a catalog project linked to the playbook + new workspace, unless
+        # the caller opts out with create_project=false.
+        project = None
+        if body.get("create_project", True):
+            import re as _re
+            import uuid as _uuid
+
+            name = str(body.get("name") or playbook["title"])[:128].strip() or playbook["slug"]
+            color = body.get("color")
+            if color and not _re.match(r"^#[0-9a-fA-F]{3,8}$", color):
+                return bad(handler, "Invalid color format")
+            with _PROJECTS_CATALOG_LOCK:
+                projects = load_projects()
+                project = {
+                    "project_id": _uuid.uuid4().hex[:12],
+                    "name": name,
+                    "color": color,
+                    "profile": get_active_profile_name() or "default",
+                    "created_at": _time.time(),
+                    "playbook": slug,
+                    "workspace": result["target"],
+                }
+                projects.append(project)
+                save_projects(projects)
+
+        return j(handler, {"ok": True, "result": result, "project": project})
+
+    # ── Milestones & issues (POST) ──
+    # Delivery layer on top of the Projects catalog. Rows live in webui.db
+    # (api.projects); the catalog stays the source of truth for which projects
+    # exist. Ownership is enforced the same way /api/projects/* does: a project
+    # may only be mutated by the profile that owns it (#1614).
+    if parsed.path == "/api/projects/milestone/create":
+        try:
+            require(body, "project_id", "title")
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not _project_owned_by_active_profile(body["project_id"]):
+            return bad(handler, "Project not found", 404)
+        from api.projects import create_milestone
+
+        try:
+            milestone = create_milestone(
+                body["project_id"],
+                title=body["title"],
+                description=body.get("description", ""),
+                due_date=body.get("due_date"),
+                status=body.get("status"),
+            )
+        except ValueError as e:
+            return bad(handler, str(e))
+        return j(handler, {"ok": True, "milestone": milestone})
+
+    if parsed.path == "/api/projects/milestone/update":
+        try:
+            require(body, "project_id", "milestone_id")
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not _project_owned_by_active_profile(body["project_id"]):
+            return bad(handler, "Project not found", 404)
+        from api.projects import update_milestone
+
+        fields = {
+            k: body[k]
+            for k in ("title", "description", "due_date", "status", "position")
+            if k in body
+        }
+        try:
+            milestone = update_milestone(body["project_id"], body["milestone_id"], fields)
+        except ValueError as e:
+            return bad(handler, str(e))
+        if milestone is None:
+            return bad(handler, "Milestone not found", 404)
+        return j(handler, {"ok": True, "milestone": milestone})
+
+    if parsed.path == "/api/projects/milestone/reorder":
+        try:
+            require(body, "project_id", "ordered_ids")
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not _project_owned_by_active_profile(body["project_id"]):
+            return bad(handler, "Project not found", 404)
+        from api.projects import reorder_milestones
+
+        try:
+            milestones = reorder_milestones(body["project_id"], body["ordered_ids"])
+        except ValueError as e:
+            return bad(handler, str(e))
+        return j(handler, {"ok": True, "milestones": milestones})
+
+    if parsed.path == "/api/projects/milestone/delete":
+        try:
+            require(body, "project_id", "milestone_id")
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not _project_owned_by_active_profile(body["project_id"]):
+            return bad(handler, "Project not found", 404)
+        from api.projects import delete_milestone
+
+        try:
+            removed = delete_milestone(body["project_id"], body["milestone_id"])
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not removed:
+            return bad(handler, "Milestone not found", 404)
+        return j(handler, {"ok": True})
+
+    if parsed.path == "/api/projects/issue/create":
+        try:
+            require(body, "project_id", "title")
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not _project_owned_by_active_profile(body["project_id"]):
+            return bad(handler, "Project not found", 404)
+        from api.projects import create_issue
+
+        try:
+            issue = create_issue(
+                body["project_id"],
+                title=body["title"],
+                body=body.get("body", ""),
+                status=body.get("status"),
+                priority=body.get("priority"),
+                labels=body.get("labels"),
+                milestone_id=body.get("milestone_id"),
+            )
+        except ValueError as e:
+            return bad(handler, str(e))
+        return j(handler, {"ok": True, "issue": issue})
+
+    if parsed.path == "/api/projects/issue/update":
+        try:
+            require(body, "project_id", "issue_id")
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not _project_owned_by_active_profile(body["project_id"]):
+            return bad(handler, "Project not found", 404)
+        from api.projects import update_issue
+
+        fields = {
+            k: body[k]
+            for k in ("title", "body", "status", "priority", "labels", "milestone_id", "position")
+            if k in body
+        }
+        try:
+            issue = update_issue(body["project_id"], body["issue_id"], fields)
+        except ValueError as e:
+            return bad(handler, str(e))
+        if issue is None:
+            return bad(handler, "Issue not found", 404)
+        return j(handler, {"ok": True, "issue": issue})
+
+    if parsed.path == "/api/projects/issue/delete":
+        try:
+            require(body, "project_id", "issue_id")
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not _project_owned_by_active_profile(body["project_id"]):
+            return bad(handler, "Project not found", 404)
+        from api.projects import delete_issue
+
+        try:
+            removed = delete_issue(body["project_id"], body["issue_id"])
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not removed:
+            return bad(handler, "Issue not found", 404)
+        return j(handler, {"ok": True})
+
     # ── Project CRUD (POST) ──
     if parsed.path == "/api/projects/create":
         try:
@@ -23903,6 +24170,16 @@ def handle_post(handler, parsed) -> bool:
                 if p["project_id"] != body["project_id"]
             ]
             save_projects(projects)
+        # Cascade the delivery rows (milestones + issues) in webui.db. Runs
+        # AFTER the catalog lock is released and is best-effort: the catalog row
+        # is already gone, so a failure here would at worst orphan rows that the
+        # orphan sweep prunes later — never a visible inconsistency.
+        try:
+            from api.projects import delete_project_data
+
+            delete_project_data(body["project_id"])
+        except Exception:
+            logger.debug("projects/delete: webui.db cascade failed", exc_info=True)
         # Clear the CACHED sessions that still carry this project_id. An
         # unsaved new chat lives only in the LRU cache (new_session writes
         # nothing to disk), so the index-only unlink below never saw it and
