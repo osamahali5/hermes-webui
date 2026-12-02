@@ -281,3 +281,64 @@ def instantiate_playbook(
 def load_playbook_json(path: Path) -> dict[str, Any]:
     """Tiny helper for tests/fixtures that ship a playbook spec as JSON."""
     return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+# ── Write operations (authoring) ──────────────────────────────────────────────
+# Markdown-only authoring: a playbook is created/updated by writing its
+# ``PLAYBOOK.md``. Templates stay a filesystem concern and are out of scope for
+# the UI (deferred) — so these functions never touch a ``templates/`` tree.
+
+# Cap what we will write so a run-away client cannot fill the disk.
+_MAX_MARKDOWN_BYTES = 512 * 1024
+
+
+def create_playbook(slug: str, markdown: str) -> dict[str, Any]:
+    """Create a new ``playbooks/<slug>/PLAYBOOK.md``.
+
+    Raises ValueError on an unsafe slug, a missing body, or a slug that already
+    exists (no silent clobber — the caller must use ``update_playbook``).
+    """
+    if not is_safe_slug(slug):
+        raise ValueError("invalid playbook slug")
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise ValueError("markdown body required")
+    text = markdown[:_MAX_MARKDOWN_BYTES]
+    slug_dir = playbooks_root() / slug
+    if slug_dir.exists():
+        raise ValueError("playbook already exists")
+    slug_dir.mkdir(parents=True, exist_ok=False)
+    (slug_dir / "PLAYBOOK.md").write_text(text, encoding="utf-8")
+    return read_playbook(slug)
+
+
+def update_playbook(slug: str, markdown: str) -> dict[str, Any]:
+    """Overwrite ``playbooks/<slug>/PLAYBOOK.md``. Raises ValueError if missing."""
+    if not is_safe_slug(slug):
+        raise ValueError("invalid playbook slug")
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise ValueError("markdown body required")
+    manifest = playbooks_root() / slug / "PLAYBOOK.md"
+    if not manifest.is_file():
+        raise ValueError("playbook not found")
+    manifest.write_text(markdown[:_MAX_MARKDOWN_BYTES], encoding="utf-8")
+    return read_playbook(slug)
+
+
+def delete_playbook(slug: str) -> bool:
+    """Remove ``playbooks/<slug>/`` (manifest + templates). False if absent.
+
+    Fails closed: only ever removes a single directory directly under the
+    resolved playbooks root (defence in depth on top of ``is_safe_slug``).
+    """
+    if not is_safe_slug(slug):
+        raise ValueError("invalid playbook slug")
+    root = playbooks_root().resolve()
+    slug_dir = (root / slug).resolve()
+    try:
+        slug_dir.relative_to(root)
+    except ValueError:
+        raise ValueError("invalid playbook slug") from None
+    if slug_dir == root or not slug_dir.is_dir():
+        return False
+    shutil.rmtree(slug_dir)
+    return True

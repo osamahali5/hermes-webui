@@ -23600,6 +23600,51 @@ def handle_post(handler, parsed) -> bool:
 
         return j(handler, {"ok": True, "result": result, "project": project})
 
+    # ── Playbook authoring (POST) ──
+    # Markdown-only CRUD for the playbook gallery. Slugs are validated by
+    # api.playbooks.is_safe_slug (single lowercase path segment); these routes
+    # only ever touch ``playbooks/<slug>/PLAYBOOK.md`` under the repo root.
+    if parsed.path == "/api/playbooks/create":
+        try:
+            require(body, "slug", "markdown")
+        except ValueError as e:
+            return bad(handler, str(e))
+        from api.playbooks import create_playbook
+
+        try:
+            playbook = create_playbook(str(body["slug"]).strip(), body["markdown"])
+        except ValueError as e:
+            return bad(handler, str(e))
+        return j(handler, {"ok": True, "playbook": playbook})
+
+    if parsed.path == "/api/playbooks/update":
+        try:
+            require(body, "slug", "markdown")
+        except ValueError as e:
+            return bad(handler, str(e))
+        from api.playbooks import update_playbook
+
+        try:
+            playbook = update_playbook(str(body["slug"]).strip(), body["markdown"])
+        except ValueError as e:
+            return bad(handler, str(e))
+        return j(handler, {"ok": True, "playbook": playbook})
+
+    if parsed.path == "/api/playbooks/delete":
+        try:
+            require(body, "slug")
+        except ValueError as e:
+            return bad(handler, str(e))
+        from api.playbooks import delete_playbook
+
+        try:
+            removed = delete_playbook(str(body["slug"]).strip())
+        except ValueError as e:
+            return bad(handler, str(e))
+        if not removed:
+            return bad(handler, "Playbook not found", 404)
+        return j(handler, {"ok": True})
+
     # ── Milestones & issues (POST) ──
     # Delivery layer on top of the Projects catalog. Rows live in webui.db
     # (api.projects); the catalog stays the source of truth for which projects

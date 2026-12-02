@@ -149,3 +149,55 @@ def test_post_playbook_instantiate_rejects_bad_slug(routes):
     handled, h = _post(routes, "/api/playbooks/instantiate", {"slug": "../etc"})
     assert handled is not False
     assert h.payload.get("error")
+
+
+def test_post_playbook_create_update_delete_is_wired(routes, monkeypatch, tmp_path):
+    import api.playbooks as pb
+
+    root = tmp_path / "playbooks"
+    root.mkdir()
+    monkeypatch.setattr(pb, "playbooks_root", lambda: root)
+
+    # create
+    handled, h = _post(routes, "/api/playbooks/create",
+                       {"slug": "my-guide", "markdown": "# My Guide\n\nBody.\n"})
+    assert handled is not False
+    assert h.payload.get("ok") is True
+    assert (root / "my-guide" / "PLAYBOOK.md").is_file()
+
+    # create again → refuses (no clobber)
+    _, h2 = _post(routes, "/api/playbooks/create",
+                  {"slug": "my-guide", "markdown": "# clobber"})
+    assert h2.payload.get("error")
+
+    # update
+    handled, h3 = _post(routes, "/api/playbooks/update",
+                        {"slug": "my-guide", "markdown": "# Renamed\n"})
+    assert handled is not False
+    assert h3.payload.get("ok") is True
+    assert (root / "my-guide" / "PLAYBOOK.md").read_text() == "# Renamed\n"
+
+    # delete
+    handled, h4 = _post(routes, "/api/playbooks/delete", {"slug": "my-guide"})
+    assert handled is not False
+    assert h4.payload.get("ok") is True
+    assert not (root / "my-guide").exists()
+
+
+def test_post_playbook_create_rejects_bad_slug(routes):
+    handled, h = _post(routes, "/api/playbooks/create",
+                       {"slug": "../etc", "markdown": "# x"})
+    assert handled is not False
+    assert h.payload.get("error")
+
+
+def test_post_playbook_delete_missing_is_404(routes, monkeypatch, tmp_path):
+    import api.playbooks as pb
+
+    root = tmp_path / "playbooks"
+    root.mkdir()
+    monkeypatch.setattr(pb, "playbooks_root", lambda: root)
+    handled, h = _post(routes, "/api/playbooks/delete", {"slug": "nope"})
+    assert handled is not False
+    assert h.status == 404
+    assert h.payload.get("error")

@@ -7999,6 +7999,31 @@ html[data-conversation-outline="enabled"] #outlineToggleBtn:not([hidden]){displa
 .pb-body code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
 .pb-body pre { background: var(--code-bg); padding: 12px; border-radius: 8px; overflow-x: auto; }
 
+/* Inline add-milestone form (title + native date picker), revealed in place
+   of the two old window.prompt() calls. */
+.pd-inline-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.pd-inline-form .pd-input { flex: 0 1 auto; }
+.pd-inline-form .modal-actions { margin-left: auto; margin-top: 0; }
+.pd-input { background: var(--surface, var(--bg)); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13.5px; font-family: inherit; }
+.pd-input:focus { outline: none; border-color: var(--accent); }
+#milestoneAddTitle { min-width: 180px; flex: 1 1 180px; }
+
+/* Playbook authoring form (markdown-only). */
+.pb-form { padding-top: 4px; }
+.pb-form .pd-head { margin-bottom: 14px; }
+.pb-form-label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 5px; }
+.pb-form-hint { text-transform: none; letter-spacing: 0; font-size: 11px; }
+.pb-form .pd-input { width: 100%; box-sizing: border-box; }
+.pb-form-textarea { resize: vertical; min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; }
+.pb-form-preview { margin-top: 16px; border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface, var(--bg)); }
+.pb-form-preview-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 6px; }
+.pb-form-preview-title { font-size: 16px; margin: 0 0 8px; }
+.pb-form .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.btn.danger { color: #e05; border-color: rgba(224,0,85,.4); }
+.btn.danger:hover { background: rgba(224,0,85,.1); }
+
 @media (max-width: 720px) {
   .playbooks-grid { grid-template-columns: 1fr; }
+  .pd-inline-form { flex-direction: column; align-items: stretch; }
+  .pd-inline-form .modal-actions { margin-left: 0; }
 }

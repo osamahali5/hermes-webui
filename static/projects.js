@@ -139,7 +139,14 @@
 
     // Milestones
     html += '<section class="pd-section"><div class="pd-section-head"><h3>Milestones</h3>'
-      + '<button class="btn secondary pd-add" onclick="promptAddMilestone()">+ Milestone</button></div>';
+      + '<button class="btn secondary pd-add" onclick="promptAddMilestone()">+ Milestone</button></div>'
+      + '<form id="milestoneAddForm" class="pd-inline-form" hidden onsubmit="submitAddMilestone(event)">'
+      + '<input id="milestoneAddTitle" class="pd-input" type="text" placeholder="Milestone title" autocomplete="off">'
+      + '<input id="milestoneAddDue" class="pd-input" type="date" title="Due date" aria-label="Due date">'
+      + '<div class="modal-actions">'
+      + '<button type="submit" class="btn primary">Add</button>'
+      + '<button type="button" class="btn secondary" onclick="cancelAddMilestone()">Cancel</button>'
+      + '</div></form>';
     if (!milestones.length) {
       html += '<div class="pp-empty">No milestones yet.</div>';
     } else {
@@ -210,10 +217,32 @@
     } catch (e) { _toast('Create failed: ' + e.message); }
   }
 
-  async function promptAddMilestone() {
-    const title = window.prompt('Milestone title:');
-    if (!title || !_activeProjectId) return;
-    const due = window.prompt('Due date (YYYY-MM-DD, optional):') || null;
+  // Add-milestone flow: an inline form (title text input + native date picker)
+  // revealed inside the Milestones section. Replaces the two sequential
+  // window.prompt() calls, which had no date control and blocked the thread.
+  function promptAddMilestone() {
+    if (!_activeProjectId) return;
+    const form = _qs('#milestoneAddForm');
+    if (!form) return;
+    form.hidden = false;
+    const titleEl = _qs('#milestoneAddTitle', form);
+    if (titleEl) { titleEl.value = ''; titleEl.focus(); }
+    const dueEl = _qs('#milestoneAddDue', form);
+    if (dueEl) dueEl.value = '';
+  }
+
+  function cancelAddMilestone() {
+    const form = _qs('#milestoneAddForm');
+    if (form) form.hidden = true;
+  }
+
+  async function submitAddMilestone(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    if (!_activeProjectId) return;
+    const form = _qs('#milestoneAddForm');
+    const title = (form && _qs('#milestoneAddTitle', form).value || '').trim();
+    if (!title) { _toast('Milestone title is required'); return; }
+    const due = (form && _qs('#milestoneAddDue', form).value) || null;
     try {
       await _apiPost('/api/projects/milestone/create', { project_id: _activeProjectId, title: title, due_date: due });
       await openProjectBoard(_activeProjectId);
@@ -303,7 +332,9 @@
     detail.innerHTML = '<div class="pd-head">'
       + '<button class="pp-back" onclick="closePlaybook()" aria-label="Back">←</button>'
       + '<h2 class="pd-title">' + _esc(pb.title) + '</h2>'
-      + '<button class="btn primary" onclick="launchPlaybook(\'' + _esc(pb.slug) + '\')">Launch</button>'
+      + '<button class="btn primary" onclick="copyPlaybook(\'' + _esc(pb.slug) + '\')">Copy</button>'
+      + '<button class="btn secondary" onclick="openPlaybookEdit(\'' + _esc(pb.slug) + '\')">Edit</button>'
+      + '<button class="btn danger" onclick="deletePlaybook(\'' + _esc(pb.slug) + '\')">Delete</button>'
       + '</div>'
       + '<div class="pb-body">' + html + '</div>';
   }
@@ -317,16 +348,148 @@
     if (search) search.hidden = false;
   }
 
-  async function launchPlaybook(slug) {
-    if (!confirm('Launch "' + slug + '" into a new workspace and create a linked project?')) return;
+  async function copyPlaybook(slug) {
+    let md = null;
+    // Prefer the already-fetched markdown in the open reader; fall back to a GET.
     try {
-      const data = await _apiPost('/api/playbooks/instantiate', { slug: slug, create_project: true });
-      const res = data && data.result;
-      _toast('Launched into ' + (res && res.target ? res.target : 'workspace'));
-      // Refresh the projects list so the new linked project appears.
-      _projectsLoaded = false;
-      await loadProjects(true);
-    } catch (e) { _toast('Launch failed: ' + e.message); }
+      const data = await _apiGet('/api/playbooks/' + encodeURIComponent(slug));
+      md = data && data.playbook && data.playbook.markdown;
+    } catch (e) { /* fall through */ }
+    if (md == null) { _toast('Copy failed: could not load playbook'); return; }
+    const ok = await _writeClipboard(md);
+    _toast(ok ? 'Copied to clipboard' : 'Copy failed — select and copy manually');
+  }
+
+  async function _writeClipboard(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* fall through to execCommand */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  // ── Playbook CRUD ───────────────────────────────────────────────────────────
+  // 'new' opens a blank form; a slug opens the edit form prefilled from the
+  // playbook's markdown. Markdown-only (title/body in the PLAYBOOK.md).
+  async function openPlaybookCreate() { await _openPlaybookForm(null); }
+  async function openPlaybookEdit(slug) { await _openPlaybookForm(slug); }
+
+  async function _openPlaybookForm(slug) {
+    const form = _qs('#playbookForm');
+    if (!form) return;
+    form.hidden = false;
+    const isEdit = !!slug;
+    _qs('#playbookFormTitle').textContent = isEdit ? 'Edit playbook' : 'New playbook';
+    const slugEl = _qs('#playbookFormSlug');
+    const mdEl = _qs('#playbookFormMd');
+    slugEl.value = slug || '';
+    slugEl.readOnly = isEdit;
+    mdEl.value = '';
+    let derivedTitle = slug || '';
+    if (isEdit) {
+      try {
+        const data = await _apiGet('/api/playbooks/' + encodeURIComponent(slug));
+        const pb = data && data.playbook;
+        if (pb) { mdEl.value = pb.markdown || ''; derivedTitle = pb.title || slug; }
+      } catch (e) { _toast('Load failed: ' + e.message); }
+    }
+    form.dataset.slug = slug || '';
+    form.dataset.title = derivedTitle;
+    _renderPlaybookFormPreview();
+    slugEl.focus();
+  }
+
+  // Live preview: the form shows the derived title + rendered markdown so the
+  // author sees the same output the reader will show.
+  function _renderPlaybookFormPreview() {
+    const form = _qs('#playbookForm');
+    if (!form) return;
+    const md = (_qs('#playbookFormMd').value || '');
+    const title = _pbDeriveTitle(md, form.dataset.slug || '');
+    const titleEl = _qs('#playbookFormPreviewTitle');
+    if (titleEl) titleEl.textContent = title;
+    const bodyEl = _qs('#playbookFormPreviewBody');
+    if (bodyEl) {
+      let body = md;
+      if (body.startsWith('---')) {
+        const end = body.indexOf('\n---', 3);
+        if (end !== -1) body = body.slice(body.indexOf('\n', end + 1) + 1);
+      }
+      bodyEl.innerHTML = (typeof renderMd === 'function') ? renderMd(body) : _esc(body);
+    }
+  }
+
+  function _pbDeriveTitle(md, fallback) {
+    if (md) {
+      if (md.startsWith('---')) {
+        const end = md.indexOf('\n---', 3);
+        if (end !== -1) {
+          for (const line of md.slice(3, end).split('\n')) {
+            const t = line.trim();
+            if (t.toLowerCase().startsWith('title:')) {
+              const v = t.split(':').slice(1).join(':').trim().replace(/^["']|["']$/g, '');
+              if (v) return v;
+            }
+          }
+        }
+      }
+      for (const line of md.split('\n')) {
+        const t = line.trim();
+        if (t.startsWith('# ')) return t.slice(2).trim();
+      }
+    }
+    return fallback;
+  }
+
+  function closePlaybookForm() {
+    const form = _qs('#playbookForm');
+    if (form) form.hidden = true;
+  }
+
+  async function submitPlaybookForm(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    const form = _qs('#playbookForm');
+    if (!form) return;
+    const isEdit = !!form.dataset.slug;
+    const slug = isEdit ? form.dataset.slug : (_qs('#playbookFormSlug').value || '').trim();
+    const markdown = _qs('#playbookFormMd').value || '';
+    if (!slug) { _toast('Slug is required'); return; }
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) {
+      _toast('Slug must be lowercase letters, digits and hyphens');
+      return;
+    }
+    try {
+      const path = isEdit ? '/api/playbooks/update' : '/api/playbooks/create';
+      await _apiPost(path, { slug: slug, markdown: markdown });
+      closePlaybookForm();
+      _playbooksLoaded = false;
+      await loadPlaybooks(true);
+      await openPlaybook(slug);
+    } catch (e) { _toast((isEdit ? 'Update' : 'Create') + ' failed: ' + e.message); }
+  }
+
+  async function deletePlaybook(slug) {
+    if (!confirm('Delete playbook "' + slug + '"? This removes its PLAYBOOK.md and templates.')) return;
+    try {
+      await _apiPost('/api/playbooks/delete', { slug: slug });
+      _playbooksLoaded = false;
+      closePlaybook();
+      await loadPlaybooks(true);
+      _toast('Playbook deleted');
+    } catch (e) { _toast('Delete failed: ' + e.message); }
   }
 
   // ── Exports (panel switchPanel calls these by name) ────────────────────────
@@ -336,6 +499,8 @@
   window.closeProjectBoard = closeProjectBoard;
   window.openProjectCreate = openProjectCreate;
   window.promptAddMilestone = promptAddMilestone;
+  window.cancelAddMilestone = cancelAddMilestone;
+  window.submitAddMilestone = submitAddMilestone;
   window.promptAddIssue = promptAddIssue;
   window.deleteMilestone = deleteMilestone;
   window.deleteIssue = deleteIssue;
@@ -345,5 +510,11 @@
   window.filterPlaybooks = filterPlaybooks;
   window.openPlaybook = openPlaybook;
   window.closePlaybook = closePlaybook;
-  window.launchPlaybook = launchPlaybook;
+  window.copyPlaybook = copyPlaybook;
+  window.openPlaybookCreate = openPlaybookCreate;
+  window.openPlaybookEdit = openPlaybookEdit;
+  window.closePlaybookForm = closePlaybookForm;
+  window.submitPlaybookForm = submitPlaybookForm;
+  window.deletePlaybook = deletePlaybook;
+  window.renderPlaybookFormPreview = _renderPlaybookFormPreview;
 })();

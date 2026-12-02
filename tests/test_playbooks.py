@@ -137,3 +137,69 @@ def test_instantiate_rejects_file_target(pbroots):
     f.write_text("x")
     with pytest.raises(ValueError):
         pb.instantiate_playbook("landing-page", f)
+
+
+# ── Authoring CRUD ───────────────────────────────────────────────────────────
+
+def test_create_playbook_writes_manifest(pbroots):
+    pb, root, _ = pbroots
+    got = pb.create_playbook("new-guide", "# New Guide\n\nHello.\n")
+    assert got["slug"] == "new-guide"
+    assert got["title"] == "New Guide"
+    assert (root / "new-guide" / "PLAYBOOK.md").read_text() == "# New Guide\n\nHello.\n"
+    # It now shows up in discovery.
+    assert "new-guide" in [p["slug"] for p in pb.list_playbooks()]
+
+
+def test_create_playbook_refuses_existing(pbroots):
+    pb, root, _ = pbroots
+    before = (root / "slides" / "PLAYBOOK.md").read_text()
+    with pytest.raises(ValueError):
+        pb.create_playbook("slides", "# clobber")
+    # Original content untouched.
+    assert (root / "slides" / "PLAYBOOK.md").read_text() == before
+
+
+def test_create_playbook_requires_markdown(pbroots):
+    pb, _, _ = pbroots
+    with pytest.raises(ValueError):
+        pb.create_playbook("blank", "   ")
+
+
+@pytest.mark.parametrize("bad", ["../etc", "a/b", "UPPER", ".hidden", ""])
+def test_create_playbook_rejects_bad_slug(pbroots, bad):
+    pb, _, _ = pbroots
+    with pytest.raises(ValueError):
+        pb.create_playbook(bad, "# x")
+
+
+def test_update_playbook_overwrites(pbroots):
+    pb, root, _ = pbroots
+    got = pb.update_playbook("slides", "# Slides v2\n\nNew body.\n")
+    assert got["title"] == "Slides v2"
+    assert (root / "slides" / "PLAYBOOK.md").read_text() == "# Slides v2\n\nNew body.\n"
+
+
+def test_update_playbook_missing(pbroots):
+    pb, _, _ = pbroots
+    with pytest.raises(ValueError):
+        pb.update_playbook("nope", "# x")
+
+
+def test_delete_playbook_removes_dir(pbroots):
+    pb, root, _ = pbroots
+    assert (root / "slides").is_dir()
+    assert pb.delete_playbook("slides") is True
+    assert not (root / "slides").exists()
+
+
+def test_delete_playbook_missing_returns_false(pbroots):
+    pb, _, _ = pbroots
+    assert pb.delete_playbook("nope") is False
+
+
+@pytest.mark.parametrize("bad", ["../etc", "a/b", "UPPER", ""])
+def test_delete_playbook_rejects_bad_slug(pbroots, bad):
+    pb, _, _ = pbroots
+    with pytest.raises(ValueError):
+        pb.delete_playbook(bad)

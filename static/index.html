@@ -276,12 +276,32 @@
       <div class="panel-head">
         <span data-i18n="tab_playbooks">Playbooks</span>
         <div class="panel-head-actions">
+          <button class="panel-head-btn has-tooltip has-tooltip--bottom" onclick="openPlaybookCreate()" data-tooltip="New playbook" aria-label="New playbook"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
           <button class="panel-head-btn has-tooltip has-tooltip--bottom" id="playbooksRefreshBtn" onclick="loadPlaybooks(true)" data-tooltip="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
         </div>
       </div>
       <div class="playbooks-search sidebar-search"><svg class="sidebar-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg><input id="playbooksSearch" type="search" placeholder="Search playbooks..." oninput="filterPlaybooks()" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other"></div>
       <div class="playbooks-grid" id="playbooksGrid"><div style="padding:12px;color:var(--muted);font-size:12px" data-i18n="loading">Loading...</div></div>
       <div class="playbook-detail" id="playbookDetail" hidden></div>
+      <form id="playbookForm" class="pb-form" hidden onsubmit="submitPlaybookForm(event)">
+        <div class="pd-head">
+          <button type="button" class="pp-back" onclick="closePlaybookForm()" aria-label="Back">←</button>
+          <h2 class="pd-title" id="playbookFormTitle">New playbook</h2>
+        </div>
+        <label class="pb-form-label" for="playbookFormSlug">Slug <span class="pb-form-hint">(lowercase letters, digits, hyphens)</span></label>
+        <input id="playbookFormSlug" class="pd-input" type="text" placeholder="my-playbook" autocomplete="off" spellcheck="false">
+        <label class="pb-form-label" for="playbookFormMd">PLAYBOOK.md</label>
+        <textarea id="playbookFormMd" class="pd-input pb-form-textarea" rows="14" placeholder="# My playbook&#10;&#10;What this playbook helps you build..." oninput="renderPlaybookFormPreview()"></textarea>
+        <div class="pb-form-preview">
+          <div class="pb-form-preview-label">Preview</div>
+          <h3 id="playbookFormPreviewTitle" class="pb-form-preview-title"></h3>
+          <div id="playbookFormPreviewBody" class="pb-body"></div>
+        </div>
+        <div class="modal-actions">
+          <button type="submit" class="btn primary">Save</button>
+          <button type="button" class="btn secondary" onclick="closePlaybookForm()">Cancel</button>
+        </div>
+      </form>
     </div>
     <!-- Skills panel -->
     <div class="panel-view" id="panelSkills">
